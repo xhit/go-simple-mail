@@ -1088,11 +1088,12 @@ func sendMailProcess(from string, to []string, msg string, c *SMTPClient) error 
 
 	// Set the recipients
 	for _, address := range to {
+		rcptDSN := dsn
 		if dsnSet && c.preserveOriginalRecipient {
-			dsn += address
+			rcptDSN += address
 		}
 
-		if err := c.Client.rcpt(address, dsn); err != nil {
+		if err := c.Client.rcpt(address, rcptDSN); err != nil {
 			return err
 		}
 	}

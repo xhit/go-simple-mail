@@ -101,3 +101,31 @@ func TestSendMailProcessDSN(t *testing.T) {
 		})
 	}
 }
+
+func TestSendMailProcessDSNMultipleRecipients(t *testing.T) {
+	server := "250 Sender OK\r\n250 Receiver OK\r\n250 Receiver OK\r\n354 Go ahead\r\n250 Data OK\r\n"
+
+	var cmdbuf bytes.Buffer
+	bcmdbuf := bufio.NewWriter(&cmdbuf)
+	var fake faker
+	fake.ReadWriter = bufio.NewReadWriter(bufio.NewReader(strings.NewReader(server)), bcmdbuf)
+	client := &SMTPClient{
+		Client:                    &smtpClient{text: textproto.NewConn(fake), localName: "localhost", didHello: true},
+		HasDSNExt:                 true,
+		dsn:                       []DSN{FAILURE},
+		preserveOriginalRecipient: true,
+	}
+
+	if err := sendMailProcess("sender@bar", []string{"one@bar", "two@bar"}, "Subject: test\r\n\r\nbody\r\n", client); err != nil {
+		t.Fatalf("sendMailProcess failed: %v", err)
+	}
+	if err := bcmdbuf.Flush(); err != nil {
+		t.Fatalf("flushing captured commands failed: %v", err)
+	}
+
+	want := "RCPT TO:<one@bar> NOTIFY=FAILURE ORCPT=rfc822;one@bar\r\n" +
+		"RCPT TO:<two@bar> NOTIFY=FAILURE ORCPT=rfc822;two@bar\r\n"
+	if !strings.Contains(cmdbuf.String(), want) {
+		t.Fatalf("RCPT commands do not match, want:\n%s\nfull transcript:\n%s", want, cmdbuf.String())
+	}
+}
