@@ -1,9 +1,11 @@
 package mail
 
 import (
+	"bufio"
 	"fmt"
 	"log"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -118,5 +120,50 @@ func TestGetFromPrefersReturnPath(t *testing.T) {
 
 	if got := msg.GetFrom(); got != "bounce@example.com" {
 		t.Fatalf("GetFrom() = %q, want %q", got, "bounce@example.com")
+	}
+}
+
+func TestSendTimeoutReturnsWhileServerIsStalled(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	// Server: send greeting, respond to EHLO, then stall on MAIL FROM.
+	go func() {
+		send := func(s string) { serverConn.Write([]byte(s + "\r\n")) }
+		send("220 127.0.0.1 ESMTP ready")
+		s := bufio.NewScanner(serverConn)
+		for s.Scan() {
+			line := s.Text()
+			if strings.HasPrefix(line, "EHLO") {
+				send("250-127.0.0.1")
+				send("250 OK")
+			} else if strings.HasPrefix(line, "MAIL FROM") {
+				time.Sleep(30 * time.Second)
+				return
+			}
+		}
+	}()
+
+	c, err := smtpConnect(clientConn, "127.0.0.1", "25", "", EncryptionNone, nil, false)
+	if err != nil {
+		t.Fatalf("smtpConnect: %v", err)
+	}
+
+	client := &SMTPClient{
+		Client:      c,
+		SendTimeout: 500 * time.Millisecond,
+		KeepAlive:   false,
+	}
+
+	start := time.Now()
+	err = send("a@b.com", []string{"c@d.com"}, "Subject: test\r\n\r\nbody", client)
+	elapsed := time.Since(start)
+
+	if elapsed > 5*time.Second {
+		t.Errorf("SendTimeout defeated: took %v, expected ~500ms", elapsed)
+	}
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("expected timeout error, got: %v", err)
 	}
 }

@@ -1044,7 +1044,9 @@ func send(from string, to []string, msg string, client *SMTPClient) error {
 				checkKeepAlive(client)
 				return sendError
 			case <-time.After(client.SendTimeout):
-				checkKeepAlive(client)
+				// The send goroutine still holds client.mu, so Reset, Quit and Close would wait for the server.
+				// Closing the connection ends the send. It cannot be reused in the middle of a command anyway.
+				client.Client.close()
 				return errors.New("Mail Error: SMTP Send timed out")
 			}
 		}
