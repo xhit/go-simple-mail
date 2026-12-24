@@ -93,6 +93,9 @@ func (msg *message) getCID(text string) (cid string) {
 	return
 }
 
+// cidPattern matches the attributes that refer to an inline file
+var cidPattern = regexp.MustCompile(`(src|href)="cid:(.*?)"`)
+
 // replaceCIDs replaces the CIDs found in a text string
 // with generated ones
 func (msg *message) replaceCIDs(input []byte) []byte {
@@ -101,17 +104,16 @@ func (msg *message) replaceCIDs(input []byte) []byte {
 		return input
 	}
 
-	text := string(input)
-
-	// regular expression to find cids
-	re := regexp.MustCompile(`(src|href)="cid:(.*?)"`)
-	// replace all of the found cids with generated ones
-	for _, matches := range re.FindAllStringSubmatch(text, -1) {
-		cid := msg.getCID(matches[2])
-		text = strings.Replace(text, "cid:"+matches[2], "cid:"+cid, -1)
-	}
-
-	return []byte(text)
+	// replace the cids of the inline files with generated ones. Any other cid,
+	// like a ContentID set by the user, is left as is.
+	return cidPattern.ReplaceAllFunc(input, func(match []byte) []byte {
+		groups := cidPattern.FindSubmatch(match)
+		cid, ok := msg.cids[string(groups[2])]
+		if !ok {
+			return match
+		}
+		return []byte(string(groups[1]) + "=\"cid:" + cid + "\"")
+	})
 }
 
 // openMultipart creates a new part of a multipart message
