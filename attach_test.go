@@ -231,3 +231,47 @@ func TestInlineContentID(t *testing.T) {
 		})
 	}
 }
+
+func TestInlineNameAsCID(t *testing.T) {
+	const body = `<img src="cid:img1"><a href="cid:img10"></a><img src="cid:logo@example.com"><img src="cid:img1">`
+	msg := NewMSG().SetBody(TextHTML, body)
+	msg.Encoding = EncodingNone
+	msg.Attach(&File{Name: "img1", Data: []byte("a"), Inline: true})
+	msg.Attach(&File{Name: "img10", Data: []byte("b"), Inline: true})
+	msg.Attach(&File{Name: "logo.png", ContentID: "logo@example.com", Data: []byte("c"), Inline: true})
+	if msg.Error != nil {
+		t.Fatal(msg.Error)
+	}
+
+	parsed, err := mail.ReadMessage(strings.NewReader(msg.GetMessage()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := multipart.NewReader(parsed.Body, params["boundary"])
+	html, err := reader.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotBody, err := ioutil.ReadAll(html)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// the body must refer to the Content-ID that each file was sent with
+	var cids []string
+	for i := 0; i < 3; i++ {
+		file, err := reader.NextPart()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cids = append(cids, strings.Trim(file.Header.Get("Content-ID"), "<>"))
+	}
+	want := `<img src="cid:` + cids[0] + `"><a href="cid:` + cids[1] + `"></a><img src="cid:` + cids[2] + `"><img src="cid:` + cids[0] + `">`
+	if string(gotBody) != want {
+		t.Errorf("got body %q, want %q", gotBody, want)
+	}
+}

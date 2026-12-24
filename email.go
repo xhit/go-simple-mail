@@ -756,6 +756,13 @@ func (email *Email) GetMessage() string {
 		msg.openMultipart("alternative")
 	}
 
+	// generate the cids of the inline files first, so the bodies can refer to them
+	for _, file := range email.inlines {
+		if len(file.ContentID) == 0 {
+			msg.getCID(file.Name)
+		}
+	}
+
 	for _, part := range email.parts {
 		msg.addBody(part.contentType, part.body.Bytes())
 	}
